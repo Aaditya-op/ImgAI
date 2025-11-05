@@ -1,0 +1,5 @@
+{
+  "name": "AI Mockup & Image Editor",
+  "description": "An application to generate product mockups, perform powerful image edits, and analyze photos to understand their content using Gemini AI.",
+  "requestFramePermissions": []
+}
