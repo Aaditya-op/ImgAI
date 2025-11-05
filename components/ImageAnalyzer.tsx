@@ -1,9 +1,9 @@
 
 import React, { useState } from 'react';
-import { analyzeImage, fileToBase64 } from '../services/geminiService';
+import { analyzeImage, fileToBase64 } from '../services/geminiService.ts';
 import type { ImageFile } from '../types';
-import FileUpload from './FileUpload';
-import Spinner from './Spinner';
+import FileUpload from './FileUpload.tsx';
+import Spinner from './Spinner.tsx';
 
 const ImageAnalyzer: React.FC = () => {
   const [sourceFile, setSourceFile] = useState<ImageFile | null>(null);

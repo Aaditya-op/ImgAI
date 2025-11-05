@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { editImageWithPrompt, fileToBase64 } from '../services/geminiService';
 import type { ImageFile } from '../types';
@@ -11,6 +10,32 @@ const PREDEFINED_FILTERS = [
     { name: 'Sepia', prompt: 'apply a warm, sepia tone filter' },
     { name: 'Cinematic', prompt: 'give the image a dramatic, cinematic look with teal and orange tones' },
 ];
+
+const MAX_RETRIES = 3;
+const RETRY_BASE_MS = 800;
+
+const retryWithBackoff = async <T,>(
+  fn: () => Promise<T>,
+  retries = MAX_RETRIES
+): Promise<T> => {
+  let attempt = 0;
+  let lastErr: any;
+  while (attempt <= retries) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastErr = err;
+      const message = (err && err.message) ? err.message.toLowerCase() : '';
+      const isTransient = message.includes('429') || message.includes('resource_exhausted') || message.includes('busy');
+      if (!isTransient) throw err;
+      if (attempt === retries) break;
+      const delay = RETRY_BASE_MS * Math.pow(2, attempt);
+      await new Promise((r) => setTimeout(r, delay));
+      attempt++;
+    }
+  }
+  throw lastErr;
+};
 
 const ImageEditor: React.FC = () => {
   const [sourceFile, setSourceFile] = useState<ImageFile | null>(null);
@@ -41,10 +66,10 @@ const ImageEditor: React.FC = () => {
     setError(null);
     setEditedImage(null);
     try {
-      const resultUrl = await editImageWithPrompt(sourceFile, currentPrompt);
+      const resultUrl = await retryWithBackoff(() => editImageWithPrompt(sourceFile, currentPrompt));
       setEditedImage(resultUrl);
     } catch (err: any) {
-      setError(err.message || 'An unknown error occurred during image editing.');
+      setError(err?.message || 'The service is busy. Please try again in a minute.');
     } finally {
       setIsLoading(false);
     }

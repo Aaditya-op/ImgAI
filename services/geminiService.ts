@@ -1,45 +1,80 @@
 
 import { GoogleGenAI, Modality } from "@google/genai";
-import { ImageFile } from '../types';
+import type { ImageFile } from '../types';
 
-if (!process.env.API_KEY) {
+const apiKey = process.env.API_KEY;
+if (!apiKey) {
   throw new Error("API_KEY environment variable is not set");
 }
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+const ai = new GoogleGenAI({ apiKey });
+
+/**
+ * Checks for specific API errors like rate limiting and returns a user-friendly message.
+ * @param err The error object caught from the API call.
+ * @returns A user-friendly error message string.
+ */
+const getApiErrorMessage = (err: any): string => {
+  if (err instanceof Error && (err.message.includes('429') || err.message.includes('RESOURCE_EXHAUSTED'))) {
+    return "The service is currently busy due to high demand. Please wait a minute and try again.";
+  }
+  return err instanceof Error ? err.message : 'An unknown error occurred.';
+};
 
 export const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
-    reader.onload = () => resolve((reader.result as string).split(',')[1]);
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result === 'string') {
+        const parts = result.split(',');
+        resolve(parts.length > 1 ? parts[1] : result);
+      } else {
+        reject(new Error('Failed to read file as data URL.'));
+      }
+    };
     reader.onerror = (error) => reject(error);
   });
 };
 
+const extractImageFromContentResponse = (response: any): string | null => {
+  const parts: any[] | undefined = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    for (const part of parts) {
+      if (part.inlineData?.data && part.inlineData?.mimeType) {
+        return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+      }
+    }
+  }
+  return null;
+};
+
 export const generateProductMockup = async (prompt: string): Promise<string> => {
   try {
-    const response = await ai.models.generateImages({
-      model: 'imagen-4.0-generate-001',
-      prompt: `photorealistic product mockup of ${prompt}, clean background, professional lighting`,
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash-image',
+      contents: {
+        parts: [
+          {
+            text: `photorealistic product mockup of ${prompt}, clean background, professional lighting`,
+          },
+        ],
+      },
       config: {
-        numberOfImages: 1,
-        outputMimeType: 'image/jpeg',
-        aspectRatio: '1:1',
+        responseModalities: [Modality.IMAGE],
       },
     });
 
-    if (response.generatedImages && response.generatedImages.length > 0) {
-      const base64ImageBytes: string = response.generatedImages[0].image.imageBytes;
-      return `data:image/jpeg;base64,${base64ImageBytes}`;
-    } else {
-      throw new Error("Image generation failed, no images returned.");
-    }
-  } catch (error) {
-    console.error("Error generating product mockup:", error);
-    throw new Error("Failed to generate product mockup.");
+    const imageData = extractImageFromContentResponse(response);
+    if (imageData) return imageData;
+    throw new Error("Image generation failed, no images returned.");
+  } catch (err) {
+    console.error("Error generating product mockup:", err);
+    throw new Error(getApiErrorMessage(err));
   }
 };
+
 
 export const combineImagesWithPrompt = async (
   mockupImage: ImageFile,
@@ -73,19 +108,14 @@ export const combineImagesWithPrompt = async (
       },
     });
 
-    for (const part of response.candidates[0].content.parts) {
-      if (part.inlineData) {
-        const base64ImageBytes: string = part.inlineData.data;
-        return `data:${part.inlineData.mimeType};base64,${base64ImageBytes}`;
-      }
-    }
+    const imageData = extractImageFromContentResponse(response);
+    if (imageData) return imageData;
     throw new Error("Image editing failed, no image data in response.");
-  } catch (error) {
-    console.error("Error combining images:", error);
-    throw new Error("Failed to create final mockup.");
+  } catch (err) {
+    console.error("Error combining images:", err);
+    throw new Error(getApiErrorMessage(err));
   }
 };
-
 
 export const editImageWithPrompt = async (
   baseImage: ImageFile,
@@ -112,16 +142,12 @@ export const editImageWithPrompt = async (
       },
     });
 
-    for (const part of response.candidates[0].content.parts) {
-      if (part.inlineData) {
-        const base64ImageBytes: string = part.inlineData.data;
-        return `data:${part.inlineData.mimeType};base64,${base64ImageBytes}`;
-      }
-    }
+    const imageData = extractImageFromContentResponse(response);
+    if (imageData) return imageData;
     throw new Error("Image editing failed, no image data in response.");
-  } catch (error) {
-    console.error("Error editing image:", error);
-    throw new Error("Failed to edit image.");
+  } catch (err) {
+    console.error("Error editing image:", err);
+    throw new Error(getApiErrorMessage(err));
   }
 };
 
@@ -145,9 +171,14 @@ export const analyzeImage = async (
         ],
       },
     });
-    return response.text;
-  } catch (error) {
-    console.error("Error analyzing image:", error);
-    throw new Error("Failed to analyze image.");
+
+    if (response.text) {
+      return response.text;
+    }
+
+    throw new Error("No analysis text returned from the API.");
+  } catch (err) {
+    console.error("Error analyzing image:", err);
+    throw new Error(getApiErrorMessage(err));
   }
 };

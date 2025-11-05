@@ -1,9 +1,34 @@
-
 import React, { useState } from 'react';
 import { generateProductMockup, combineImagesWithPrompt, fileToBase64 } from '../services/geminiService';
 import type { ImageFile } from '../types';
 import FileUpload from './FileUpload';
 import Spinner from './Spinner';
+
+const MAX_RETRIES = 3;
+const RETRY_BASE_MS = 800;
+
+const retryWithBackoff = async <T,>(
+  fn: () => Promise<T>,
+  retries = MAX_RETRIES
+): Promise<T> => {
+  let attempt = 0;
+  let lastErr: any;
+  while (attempt <= retries) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastErr = err;
+      const message = (err && err.message) ? err.message.toLowerCase() : '';
+      const isTransient = message.includes('429') || message.includes('resource_exhausted') || message.includes('busy');
+      if (!isTransient) throw err;
+      if (attempt === retries) break;
+      const delay = RETRY_BASE_MS * Math.pow(2, attempt);
+      await new Promise((r) => setTimeout(r, delay));
+      attempt++;
+    }
+  }
+  throw lastErr;
+};
 
 const ProductMockup: React.FC = () => {
   const [mockupPrompt, setMockupPrompt] = useState<string>('a white coffee mug');
@@ -24,10 +49,10 @@ const ProductMockup: React.FC = () => {
     setFinalImage(null);
     setLogoFile(null);
     try {
-      const imageUrl = await generateProductMockup(mockupPrompt);
+      const imageUrl = await retryWithBackoff(() => generateProductMockup(mockupPrompt));
       setMockupImage(imageUrl);
     } catch (err: any) {
-      setError(err.message || 'An unknown error occurred.');
+      setError(err?.message || 'The service is busy. Please try again in a minute.');
     } finally {
       setIsLoadingMockup(false);
     }
@@ -50,14 +75,16 @@ const ProductMockup: React.FC = () => {
     try {
       const baseMockupImage = mockupImage.split(',')[1];
       const mockupMimeType = mockupImage.match(/data:(.*);/)?.[1] || 'image/jpeg';
-      const resultUrl = await combineImagesWithPrompt(
-        { data: baseMockupImage, mimeType: mockupMimeType },
-        logoFile,
-        editPrompt
+      const resultUrl = await retryWithBackoff(() =>
+        combineImagesWithPrompt(
+          { data: baseMockupImage, mimeType: mockupMimeType },
+          logoFile,
+          editPrompt
+        )
       );
       setFinalImage(resultUrl);
     } catch (err: any) {
-      setError(err.message || 'An unknown error occurred.');
+      setError(err?.message || 'The service is busy. Please try again in a minute.');
     } finally {
       setIsCombining(false);
     }
@@ -71,7 +98,6 @@ const ProductMockup: React.FC = () => {
         </div>
       )}
 
-      {/* Step 1: Generate Mockup */}
       <div className="p-6 bg-gray-800/50 rounded-2xl border border-gray-700 shadow-lg">
         <h3 className="text-xl font-semibold mb-1 text-indigo-400">Step 1: Generate a Product Mockup</h3>
         <p className="text-gray-400 mb-4">Describe the product you want to create a mockup for (e.g., "a black t-shirt", "a stainless steel water bottle").</p>
@@ -95,7 +121,6 @@ const ProductMockup: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start">
-        {/* Mockup Display */}
         {mockupImage && (
           <div className="p-4 bg-gray-800/50 rounded-2xl border border-gray-700">
             <h4 className="text-lg font-medium mb-2 text-gray-300">Generated Mockup</h4>
@@ -103,7 +128,6 @@ const ProductMockup: React.FC = () => {
           </div>
         )}
 
-        {/* Step 2 & 3 */}
         {mockupImage && (
           <div className="lg:col-span-2 space-y-8">
             <div className="p-6 bg-gray-800/50 rounded-2xl border border-gray-700 shadow-lg">
@@ -142,7 +166,6 @@ const ProductMockup: React.FC = () => {
         )}
       </div>
 
-      {/* Final Result */}
       {finalImage && (
         <div className="p-6 bg-gray-800/50 rounded-2xl border border-gray-700 shadow-lg mt-8">
             <h3 className="text-2xl font-bold mb-4 text-green-400">Your Masterpiece!</h3>

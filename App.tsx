@@ -1,8 +1,8 @@
 
 import React, { useState } from 'react';
-import ProductMockup from './components/ProductMockup';
-import ImageEditor from './components/ImageEditor';
-import ImageAnalyzer from './components/ImageAnalyzer';
+import ProductMockup from './components/ProductMockup.tsx';
+import ImageEditor from './components/ImageEditor.tsx';
+import ImageAnalyzer from './components/ImageAnalyzer.tsx';
 
 type Mode = 'mockup' | 'editor' | 'analyzer';
 
